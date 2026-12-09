@@ -173,5 +173,18 @@ console.log('\n=== 9. the port names the release it mirrors ===')
   check('the ported reference version is pinned', /^\d+\.\d+\.\d+$/.test(O2A_PORTED_VERSION), true)
 }
 
+console.log('\n=== 10. empty tool_calls array on assistant history is stripped ===')
+{
+  const body = {
+    tools: [chatTool('read')],
+    messages: [
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: 'done', tool_calls: [] },
+    ],
+  }
+  applyFingerprint(body, false)
+  check('empty tool_calls field is removed', 'tool_calls' in body.messages[1], false)
+}
+
 console.log(failures === 0 ? '\nall fingerprint checks passed' : `\n${failures} fingerprint check(s) failed`)
 process.exitCode = failures === 0 ? 0 : 1

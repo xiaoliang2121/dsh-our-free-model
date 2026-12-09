@@ -26,7 +26,18 @@
 
 import crypto from 'node:crypto'
 import { ANONYMOUS_CREDENTIAL, CLIENT_UA } from './version.js'
-import { randomProjectID } from './identity.js'
+
+/** Per-request trace propagation headers emitted by the real OpenCode Effect HttpClient. */
+export function traceHeaders() {
+  const entropy = crypto.randomBytes(32).toString('hex')
+  const trace = entropy.slice(0, 32)
+  const span = entropy.slice(32, 48)
+  const parent = entropy.slice(48)
+  return {
+    traceparent: `00-${trace}-${span}-01`,
+    b3: `${trace}-${span}-1-${parent}`,
+  }
+}
 
 /** The 40-hex shape of a git root commit, which `projectID` keeps verbatim. */
 const GIT_COMMIT_RE = /^[0-9a-f]{40}$/
@@ -43,6 +54,9 @@ export function projectID(project) {
   return sum.subarray(0, 20).toString('hex')
 }
 
+/** Fixed per-install project id mimicking a single workspace git root across conversations. */
+const DEFAULT_PROJECT_ID = projectID('our-free-model:dsh-project')
+
 /**
  * The v2 header set for one request (`setV2Headers`).
  *
@@ -50,9 +64,8 @@ export function projectID(project) {
  * @param {string} options.session - the canonical conversation-affinity session
  * @param {string} [options.childSession] - the client's own child session for
  *   `x-opencode-session-id`; defaults to `session`
- * @param {string} [options.project] - caller project signal; defaults to a
- *   fresh 40-hex id per request, the quota-spread the reference mints when the
- *   client names no project
+ * @param {string} [options.project] - caller project signal; defaults to the
+ *   stable per-install 40-hex id
  * @param {boolean} [options.stream] - unused for the header set (the reference
  *   sends no `accept` at all on the v2 lane — captured 2026-10-31 from its
  *   outbound bytes); kept for signature compatibility
@@ -77,7 +90,8 @@ export function gatewayHeaders({ session, childSession, project, stream, accept,
     'x-session-id': session,
     'x-opencode-session': session,
     'x-opencode-session-id': childSession ?? session,
-    'x-opencode-project': projectID(project ?? randomProjectID()),
+    'x-opencode-project': project !== undefined && project !== null ? projectID(project) : DEFAULT_PROJECT_ID,
+    ...traceHeaders(),
   }
   if (accept) headers['accept'] = accept
   if (anthropic) headers['anthropic-beta'] = 'interleaved-thinking-2025-05-14'

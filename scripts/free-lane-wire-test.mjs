@@ -91,8 +91,12 @@ console.log('\n=== 2. the four v2 session headers, and no v1-only request header
   // caller names no project — the shared `global` bucket arrived pre-burned.
   const project = headers['x-opencode-project']
   check('the project id is a bare 40-hex id', /^[0-9a-f]{40}$/.test(project), true)
-  check('a second request mints a fresh project id', up.gatewayHeaders({ session, stream: true })['x-opencode-project'] !== project, true)
+  const second = up.gatewayHeaders({ session: 'ses_another000000ABCDEFGHIJKLM', stream: true })
+  check('requests reuse the fixed per-install project id', second['x-opencode-project'], project)
   check('a caller project of `global` passes through', up.gatewayHeaders({ session, project: 'global' })['x-opencode-project'], 'global')
+  check('traceparent matches W3C trace context', /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/.test(headers.traceparent), true)
+  check('b3 matches Zipkin single-line shape', /^[0-9a-f]{32}-[0-9a-f]{16}-1-[0-9a-f]{16}$/.test(headers.b3), true)
+  check('trace headers rotate per request', second.traceparent !== headers.traceparent && second.b3 !== headers.b3, true)
 }
 
 console.log('\n=== 3. the session id must carry the descending encoding the gate accepts ===')
@@ -214,7 +218,7 @@ console.log('\n=== 6b. 配置的 channel/version 同时驱动目录与推理请�
   setClientUserAgentSource(() => 'not-a-v2-token')
   await getJson('/inference/v1/models', {})
   check('非法覆盖回落内置 UA', seen.at(-1).headers['user-agent'], up.CLIENT_UA)
-  check('非法版本只回落版本段', resolveClientUserAgent({ channel: 'beta', version: '1.0.0' }), 'opencode/beta/2.2.5/cli')
+  check('非法版本只回落版本段', resolveClientUserAgent({ channel: 'beta', version: '1.0.0' }), 'opencode/beta/2.5.0/cli')
   check('含空格的渠道只回落渠道段', resolveClientUserAgent({ channel: 'be ta', version: '2.3.1' }), 'opencode/latest/2.3.1/cli')
   check('空值跟随内置', resolveClientUserAgent({ channel: '', version: '' }), up.CLIENT_UA)
 

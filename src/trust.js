@@ -82,9 +82,16 @@ export function connectionAdmissionView(service) {
  * @param {object|undefined} connection - the harness `connection` service, when the composition mounts one
  * @param {(decision: {status: number, source: string, reason: string}) => void} [onRejection]
  *   fixed diagnostic fields only; never request headers or error text
+ * @param {object} [peer] - Peer supplied by the Host after authorizing this HTTP route (DSH 0.2.3+).
  * @returns {number|undefined}
  */
-export function rejectionFor(req, connection, onRejection) {
+export function rejectionFor(req, connection, onRejection, peer) {
+  if (peer !== undefined) {
+    if (peer?.principal?.kind === 'owner' && peer.signal?.aborted === false) return undefined
+    const decision = { status: 403, source: 'peer', reason: 'host-peer-rejected' }
+    try { onRejection?.(decision) } catch {}
+    return decision.status
+  }
   let decision
   try {
     // Hosts before dsh 0.1.7 publish the same decision under the older name

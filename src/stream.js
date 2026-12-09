@@ -220,7 +220,7 @@ class BlockSink {
         // cannot be trusted; the adapter downgrades such a turn to max-tokens,
         // which makes the harness's assembler prune the call instead of
         // executing it and looping on the model's retry.
-        try { JSON.parse(block.args === '' ? '{}' : block.args) } catch { this.brokenToolCall = argumentsCutMidway(block.args) }
+        try { JSON.parse(block.args === '' ? '{}' : block.args) } catch { if (argumentsCutMidway(block.args)) this.brokenToolCall = true }
         // So is a call that never learned its name (issue #92): a relayed model
         // leaked its tool markup mid-text, the gateway half-parsed it into an
         // empty-named call shell, and the harness executed the nameless call as
@@ -366,6 +366,7 @@ function feedChat(sink, payload, renameMap, onFinish) {
     const reasoning = reasoningOf(delta)
     if (reasoning !== undefined) sink.reasoning('r', reasoning)
     if (typeof delta.content === 'string') sink.text('t', delta.content)
+    if (typeof delta.refusal === 'string' && delta.refusal !== '') sink.text('t', delta.refusal)
     for (const call of delta.tool_calls ?? []) {
       sink.sawToolCall = true
       const key = sink.toolKey(call)
@@ -432,6 +433,9 @@ function feedResponses(sink, event, onFinish, renameMap) {
     case 'response.output_text.delta':
       sink.text(`t${event.output_index}`, event.delta)
       return
+    case 'response.refusal.delta':
+      if (typeof event.delta === 'string' && event.delta !== '') sink.text(`t${event.output_index}`, event.delta)
+      return
     case 'response.reasoning_summary_text.delta':
     case 'response.output_reasoning.text.delta':
       sink.reasoning(`r${event.item_id ?? 'r'}`, event.delta)
@@ -463,7 +467,17 @@ function feedResponses(sink, event, onFinish, renameMap) {
         : event.type === 'response.incomplete' ? 'incomplete'
           : event.type === 'response.completed' ? 'completed' : undefined)
       const incomplete = response?.incomplete_details?.reason
-      onFinish(undefined, 'finish', incomplete === 'max_output_tokens' ? 'length' : status === 'completed' ? 'stop' : status)
+      onFinish(
+        undefined,
+        'finish',
+        incomplete === 'max_output_tokens'
+          ? 'length'
+          : incomplete === 'content_filter'
+            ? 'content_filter'
+            : status === 'completed'
+              ? 'stop'
+              : status,
+      )
       return
     }
     default: return
@@ -607,6 +621,7 @@ function carriesDelta(payload, wire) {
     // first *visible* one, which on a reasoning-heavy model is minutes after
     // decoding began.
     return (typeof delta.content === 'string' && delta.content !== '')
+      || (typeof delta.refusal === 'string' && delta.refusal !== '')
       || reasoningOf(delta) !== undefined
       || (delta.tool_calls ?? []).length > 0
   })

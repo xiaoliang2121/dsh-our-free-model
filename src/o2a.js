@@ -2,7 +2,7 @@
 var O2A_VERSION = "1.4.6";
 var O2A_COMMIT = "58f56676ba1438adb30604b889bf36db2a1542a1";
 var O2A_REFERENCE = "https://github.com/jasonxu114514/opencode2api";
-var V2_CLIENT_VERSION = "2.2.5";
+var V2_CLIENT_VERSION = "2.5.0";
 var CLIENT_UA = `opencode/latest/${V2_CLIENT_VERSION}/cli`;
 var V2_COMPLETION_LIMIT = 32e3;
 var ANONYMOUS_CREDENTIAL = "public";
@@ -521,12 +521,23 @@ function ensureV2CompletionLimit(payload, shape) {
 
 // src/o2a/headers.js
 import crypto2 from "node:crypto";
+function traceHeaders() {
+  const entropy = crypto2.randomBytes(32).toString("hex");
+  const trace = entropy.slice(0, 32);
+  const span = entropy.slice(32, 48);
+  const parent = entropy.slice(48);
+  return {
+    traceparent: `00-${trace}-${span}-01`,
+    b3: `${trace}-${span}-1-${parent}`
+  };
+}
 var GIT_COMMIT_RE = /^[0-9a-f]{40}$/;
 function projectID(project) {
   if (project === "global" || GIT_COMMIT_RE.test(String(project))) return project;
   const sum = crypto2.createHash("sha256").update(`opencode-project\0${project}`).digest();
   return sum.subarray(0, 20).toString("hex");
 }
+var DEFAULT_PROJECT_ID = projectID("our-free-model:dsh-project");
 function gatewayHeaders({ session, childSession, project, stream, accept, anthropic, userAgent, credential } = {}) {
   const headers = {
     "content-type": "application/json",
@@ -537,7 +548,8 @@ function gatewayHeaders({ session, childSession, project, stream, accept, anthro
     "x-session-id": session,
     "x-opencode-session": session,
     "x-opencode-session-id": childSession ?? session,
-    "x-opencode-project": projectID(project ?? randomProjectID())
+    "x-opencode-project": project !== void 0 && project !== null ? projectID(project) : DEFAULT_PROJECT_ID,
+    ...traceHeaders()
   };
   if (accept) headers["accept"] = accept;
   if (anthropic) headers["anthropic-beta"] = "interleaved-thinking-2025-05-14";
@@ -652,14 +664,19 @@ function rewriteToolReferences(payload, shape, renames) {
         if (wire !== null) next = { ...message, function_call: { ...fnCall, name: wire } };
       }
       if (Array.isArray(message.tool_calls)) {
-        const calls = message.tool_calls.map((entry) => {
-          const fn = objectOf(entry?.function);
-          if (!fn) return entry;
-          const wire = renamed(fn);
-          return wire !== null ? { ...entry, function: { ...fn, name: wire } } : entry;
-        });
-        if (calls.some((entry, j) => entry !== message.tool_calls[j])) {
-          next = { ...next ?? message, tool_calls: calls };
+        if (message.tool_calls.length === 0) {
+          const { tool_calls: _emptied, ...rest } = next ?? message;
+          next = rest;
+        } else {
+          const calls = message.tool_calls.map((entry) => {
+            const fn = objectOf(entry?.function);
+            if (!fn) return entry;
+            const wire = renamed(fn);
+            return wire !== null ? { ...entry, function: { ...fn, name: wire } } : entry;
+          });
+          if (calls.some((entry, j) => entry !== message.tool_calls[j])) {
+            next = { ...next ?? message, tool_calls: calls };
+          }
         }
       }
       if (next !== null) messages2[i] = next;
@@ -767,5 +784,6 @@ export {
   renameAndCompleteTools,
   sessionPhaseMs,
   textFragments,
+  traceHeaders,
   v2ShellDescription
 };

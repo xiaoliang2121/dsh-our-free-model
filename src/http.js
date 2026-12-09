@@ -163,6 +163,16 @@ export function classifyFailure(status, payload, retryAfterMs) {
   if (status >= 400 && status < 500 && status !== 408 && status !== 425) {
     return new UpstreamError(message, CODE.client, { status, type })
   }
+  const statusCarriesNoVerdict = status === undefined || status === null || (status >= 200 && status < 300)
+  if (statusCarriesNoVerdict && type === 'rate_limit_error') {
+    return new UpstreamError(message, CODE.quota, { status, type, providerRetryAfterMs: retryAfterMs })
+  }
+  if (statusCarriesNoVerdict && type === 'authentication_error') {
+    return new UpstreamError(message, CODE.credential, { status, type })
+  }
+  if (statusCarriesNoVerdict && type === 'invalid_request_error') {
+    return new UpstreamError(message, CODE.client, { status, type })
+  }
   return new UpstreamError(message, CODE.server, { status, type })
 }
 
@@ -388,7 +398,7 @@ const CLIENT_UA_PARTS = (() => {
   const match = CLIENT_UA_SHAPE.exec(CLIENT_UA)
   return {
     channel: match?.[1] ?? 'latest',
-    version: match === null ? '2.2.5' : `${match[2]}.${match[3]}.${match[4]}`,
+    version: match === null ? '2.5.0' : `${match[2]}.${match[3]}.${match[4]}`,
   }
 })()
 

@@ -382,6 +382,7 @@ export class FreeModelAdapter {
     const sealed = isEacEntry(entry)
     const kilo = isKiloEntry(entry)
     const aggregate = isAggregateEntry(entry)
+    const freeLane = !sealed && !kilo && !aggregate
     // The absorbed channels speak the Chat wire regardless of what their ids
     // resemble; only the free lane splits endpoints per model, and an aggregate
     // row carries the wire its provider actually serves.
@@ -495,6 +496,21 @@ export class FreeModelAdapter {
         if (attempt > 0) yield { type: 'usage', usage: totalUsage }
         yield { type: 'finish', reason: { kind: 'aborted', failure: { message: 'request aborted', code: CODE.aborted } } }
         return { advance: false, verdict: null, ok: false }
+      }
+      if (freeLane) {
+        const gate = this.deps.freeLaneGate?.()
+        if (gate?.ok === false) {
+          const until = Number.isFinite(gate.retryAt) ? new Date(gate.retryAt).toISOString() : ''
+          const message = `our free model is holding this lane shut locally: quota 429 cooldown${gate.message ? ` (${gate.message})` : ''}${until ? ` — lifts at ${until}` : ''}; restart dsh to reset and retry immediately`
+          if (attempt === 0) recordRejectedTurn()
+          else finishTurn(false, false, attempt)
+          if (attempt > 0) yield { type: 'usage', usage: totalUsage }
+          yield { type: 'finish', reason: { kind: 'error', failure: { message, code: CODE.quota } } }
+          const verdict = plan.allowAdvance === true && attempt === 0 && options.signal?.aborted !== true
+            ? classifyFailure({ status: 429, code: CODE.quota, message })
+            : null
+          return { advance: verdict !== null && shouldAdvance(verdict), verdict, ok: false }
+        }
       }
       const attemptStarted = Date.now()
       const recovering = attempt === 1
@@ -693,6 +709,13 @@ export class FreeModelAdapter {
           return { ok: false, ...advanceVerdict(code, message, undefined) }
         }
         if (outcome.sawText !== true && outcome.sawToolCall !== true && outcome.sawReasoning !== true && reason.kind === 'stop') {
+          if (outcome.finish === 'content_filter') {
+            record(false, outcome)
+            finishTurn(false, false, attempt + 1)
+            yield { type: 'usage', usage: totalUsage }
+            yield { type: 'finish', reason: { kind: 'error', failure: { message: 'our free model response was blocked by the content filter', code: 'CONTENT_BLOCKED' } } }
+            return { advance: false, verdict: null, ok: false }
+          }
           record(false, outcome)
           finishTurn(false, false, attempt + 1)
           yield { type: 'usage', usage: totalUsage }
@@ -700,6 +723,7 @@ export class FreeModelAdapter {
           return { ok: false, ...advanceVerdict(CODE.empty, 'empty response') }
         }
         record(true, outcome, recovering ? { recovered: reason.kind === 'stop' } : {})
+        if (freeLane) this.deps.onFreeLaneOutcome?.({ entry, ok: true })
         finishTurn(true, recovering && reason.kind === 'stop', attempt + 1)
         yield { type: 'usage', usage: totalUsage }
         // Keep the provider token when the harness fallback maps an abnormal
@@ -709,6 +733,9 @@ export class FreeModelAdapter {
         return { advance: false, verdict: null, ok: true, recovered: recovering && reason.kind === 'stop' }
       } catch (error) {
         if (error?.code === CODE.region) this.deps.onRegionBlocked?.(entry.id)
+        if (freeLane && options.signal?.aborted !== true && error?.code !== CODE.aborted) {
+          this.deps.onFreeLaneOutcome?.({ entry, ok: false, error })
+        }
         const aborted = options.signal?.aborted === true
         let failure = toFailure(error)
         if (sealed && failure.code === CODE.server) failure = { ...failure, code: 'EAC_UPSTREAM_FAILED' }

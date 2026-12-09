@@ -49,6 +49,12 @@ await test('classified stream failures survive every local forwarding protocol',
     assert.equal(classifyFailure(undefined, gate).code, 'PERMISSION_DENIED')
     assert.equal(classifyFailure(undefined, { error: { type: 'insufficient_quota', message: 'budget exhausted' } }).code, 'QUOTA_EXHAUSTED')
     assert.equal(classifyFailure(429, { error: { message: 'try later' } }, 2300).providerRetryAfterMs, 2300)
+    // In-stream / 2xx envelopes without an explanatory text still classify by envelope type.
+    assert.equal(classifyFailure(200, { error: { type: 'rate_limit_error', message: 'slow down' } }, 5000).code, 'RATE_LIMIT')
+    assert.equal(classifyFailure(undefined, { error: { type: 'authentication_error', message: 'bad token' } }).code, 'INVALID_CREDENTIAL')
+    assert.equal(classifyFailure(200, { error: { type: 'invalid_request_error', message: 'bad param' } }).code, 'CLIENT_ERROR')
+    // A 400 status remains a client error even with unknown or server_error type.
+    assert.equal(classifyFailure(400, { error: { type: 'server_error', message: 'malformed' } }).code, 'CLIENT_ERROR')
   })
   await t.test('fragmented UTF-8, BOM, CRLF and multiline data retain complete payloads', async () => {
     const frames = []

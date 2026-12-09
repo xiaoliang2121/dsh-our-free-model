@@ -116,6 +116,8 @@ const suites = [
   ['freetier-gate', 'freetier-gate-test.mjs', []],
   ['sniff', 'sniff-test.mjs', []],
   ['stream-failure', 'stream-failure-test.mjs', []],
+  ['stream-toolcall', 'stream-toolcall-test.mjs', []],
+  ['free-lane-breaker', 'free-lane-breaker-test.mjs', []],
   ['truncation', 'truncation-test.mjs', []],
   ['recovery', 'recovery-test.mjs', []],
   ['retry-safety', 'retry-safety-test.mjs', []],

@@ -190,5 +190,37 @@ check('the view takes a thunk and consults it from the moment the service appear
   assert.equal(rejectionFor(req({ host: 'evil.example' }), view), 401)
 })
 
+// ── DSH 0.2.3+ host-supplied peer & push hub abort ──────────────────────────
+const { createPushHub } = await import('../src/push.js')
+check('DSH 0.2.3+ owner peer with active signal bypasses legacy fence checks', () => {
+  const controller = new AbortController()
+  assert.equal(rejectionFor(req({ host: 'evil.example' }), undefined, undefined, { principal: { kind: 'owner' }, signal: controller.signal }), undefined)
+  assert.equal(rejectionFor(req({ host: '127.0.0.1:8080' }), undefined, undefined, { principal: { kind: 'guest' }, signal: controller.signal }), 403)
+  controller.abort()
+  assert.equal(rejectionFor(req({ host: '127.0.0.1:8080' }), undefined, undefined, { principal: { kind: 'owner' }, signal: controller.signal }), 403)
+})
+check('push hub drops and closes SSE response when peer signal aborts', () => {
+  const hub = createPushHub({ heartbeatMs: 60_000 })
+  const controller = new AbortController()
+  const listeners = new Map()
+  const reqMock = {
+    once: (e, fn) => listeners.set(`req:${e}`, fn),
+    off: (e, fn) => { if (listeners.get(`req:${e}`) === fn) listeners.delete(`req:${e}`) },
+  }
+  const resMock = {
+    writableEnded: false, destroyed: false, headers: null, body: '',
+    writeHead: (status, h) => { resMock.headers = { status, h } },
+    write: chunk => { resMock.body += chunk },
+    end: () => { resMock.writableEnded = true },
+    once: (e, fn) => listeners.set(`res:${e}`, fn),
+    off: (e, fn) => { if (listeners.get(`res:${e}`) === fn) listeners.delete(`res:${e}`) },
+  }
+  hub.attach(reqMock, resMock, { hello: true }, controller.signal)
+  assert.equal(hub.size, 1)
+  controller.abort()
+  assert.equal(hub.size, 0)
+  assert.equal(resMock.writableEnded, true)
+})
+
 if (failures === 0) console.log('trust-test: OK')
 else { console.error(`trust-test: ${failures} failure(s)`); process.exit(1) }

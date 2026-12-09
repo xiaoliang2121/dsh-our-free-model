@@ -168,14 +168,19 @@ function rewriteToolReferences(payload, shape, renames) {
         if (wire !== null) next = { ...message, function_call: { ...fnCall, name: wire } }
       }
       if (Array.isArray(message.tool_calls)) {
-        const calls = message.tool_calls.map(entry => {
-          const fn = objectOf(entry?.function)
-          if (!fn) return entry
-          const wire = renamed(fn)
-          return wire !== null ? { ...entry, function: { ...fn, name: wire } } : entry
-        })
-        if (calls.some((entry, j) => entry !== message.tool_calls[j])) {
-          next = { ...(next ?? message), tool_calls: calls }
+        if (message.tool_calls.length === 0) {
+          const { tool_calls: _emptied, ...rest } = next ?? message
+          next = rest
+        } else {
+          const calls = message.tool_calls.map(entry => {
+            const fn = objectOf(entry?.function)
+            if (!fn) return entry
+            const wire = renamed(fn)
+            return wire !== null ? { ...entry, function: { ...fn, name: wire } } : entry
+          })
+          if (calls.some((entry, j) => entry !== message.tool_calls[j])) {
+            next = { ...(next ?? message), tool_calls: calls }
+          }
         }
       }
       if (next !== null) messages[i] = next

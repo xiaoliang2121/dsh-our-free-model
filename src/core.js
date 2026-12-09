@@ -313,11 +313,31 @@ function createModelRuntime({
   const emitTopology = () => {
     if (!disposed) onTopology();
   };
+  const LANE_QUOTA_MAX_MS = 30 * 60 * 1e3;
+  let laneBreaker = null;
+  function freeLaneGate() {
+    if (!laneBreaker || laneBreaker.retryAt <= Date.now()) {
+      laneBreaker = null;
+      return { ok: true };
+    }
+    return { ok: false, ...laneBreaker };
+  }
+  function noteFreeLaneOutcome({ ok, error } = {}) {
+    if (ok === true) {
+      laneBreaker = null;
+      return;
+    }
+    if (error?.code !== CODE.quota) return;
+    const wait = Number.isFinite(error.providerRetryAfterMs) && error.providerRetryAfterMs > 0 ? Math.min(error.providerRetryAfterMs, LANE_QUOTA_MAX_MS) : LANE_QUOTA_MAX_MS;
+    laneBreaker = { at: Date.now(), retryAt: Date.now() + wait, message: String(error.message ?? "").slice(0, 300) };
+  }
   const adapter = new FreeModelAdapter({
     state,
     resolveImage,
     subscriptionRuntime,
     sealedCredential,
+    freeLaneGate,
+    onFreeLaneOutcome: noteFreeLaneOutcome,
     recordUsage: (record) => {
       if (disposed) return;
       recordUsage(stats, record);
@@ -485,7 +505,7 @@ function createModelRuntime({
     return results;
   }
   async function refreshAvailability(force = false) {
-    if (disposed || !force && probeBackoffUntil > Date.now()) return {};
+    if (disposed || !force && (probeBackoffUntil > Date.now() || !freeLaneGate().ok)) return {};
     if (probeRound !== null && probeRoundGeneration === egressGeneration) return probeRound;
     probeRoundGeneration = egressGeneration;
     const round = runProbeRound();

@@ -48,7 +48,7 @@ export function createPushHub({ logger = console, heartbeatMs = HEARTBEAT_MS } =
      * Adopt one request as a live event stream. The route handler has already
      * passed the trust fence; this takes ownership of the response.
      */
-    attach(req, res, hello) {
+    attach(req, res, hello, signal) {
       res.writeHead(200, {
         'content-type': 'text/event-stream; charset=utf-8',
         'cache-control': 'no-cache, no-transform',
@@ -59,12 +59,21 @@ export function createPushHub({ logger = console, heartbeatMs = HEARTBEAT_MS } =
       if (hello !== undefined) this.sendTo(res, 'hello', hello)
       clients.add(res)
       startHeartbeat()
+      const onAbort = () => {
+        drop()
+        if (!res.writableEnded && !res.destroyed) res.end()
+      }
       const drop = () => {
         clients.delete(res)
         if (clients.size === 0) stopHeartbeat()
+        req.off('close', drop)
+        res.off('close', drop)
+        signal?.removeEventListener('abort', onAbort)
       }
-      req.on('close', drop)
-      res.on('close', drop)
+      req.once('close', drop)
+      res.once('close', drop)
+      if (signal?.aborted) onAbort()
+      else signal?.addEventListener('abort', onAbort, { once: true })
     },
     sendTo(res, event, data) {
       if (res.writableEnded === true || res.destroyed === true) { clients.delete(res); return }

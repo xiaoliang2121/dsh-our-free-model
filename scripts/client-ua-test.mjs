@@ -107,7 +107,7 @@ try {
   })
   check('empty follows the built-in UA', stub.requests.at(-1)?.headers?.['user-agent'], up.CLIENT_UA)
 
-  check('a partial override keeps the built-in segment', resolveClientUserAgent({ channel: 'beta', version: '' }), 'opencode/beta/2.2.5/cli')
+  check('a partial override keeps the built-in segment', resolveClientUserAgent({ channel: 'beta', version: '' }), 'opencode/beta/2.5.0/cli')
 } finally {
   for (const disposer of (ctx.__disposers ?? []).reverse()) {
     try { disposer() } catch { /* teardown must not fail the suite */ }
