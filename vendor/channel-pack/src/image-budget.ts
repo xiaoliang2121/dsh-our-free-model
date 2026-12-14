@@ -41,8 +41,10 @@ export interface ImageRequestTarget {
   width: number
   /** 目标高度（像素）；大于原图高度时服务会保留原高度。 */
   height: number
+  /** 单图最大允许字节上限（base64 展开前）。 */
+  maxImageBytes: number
   /** 编码字节目标（base64 展开前）。 */
-  maxBytes: number
+  imageTargetBytes: number
 }
 
 /**
@@ -134,7 +136,8 @@ export function requestImageTargetFor(
 ): ImageRequestTarget | undefined {
   const fitted = fitImageToPixelBudget(width, height, maxPixels ?? DEFAULT_IMAGE_PIXEL_BUDGET)
   if (fitted === undefined) return undefined
-  return { width: fitted.width, height: fitted.height, maxBytes: maxBytes ?? REQUEST_IMAGE_MAX_BYTES }
+  const resolvedMax = maxBytes ?? REQUEST_IMAGE_MAX_BYTES
+  return { width: fitted.width, height: fitted.height, maxImageBytes: resolvedMax, imageTargetBytes: resolvedMax }
 }
 
 /**

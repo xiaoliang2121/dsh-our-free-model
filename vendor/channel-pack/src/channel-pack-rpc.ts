@@ -816,7 +816,9 @@ function llmEmitAdaptersUpdated(ctx: Context): void {
     if (target == null) return undefined
     try { return llmServiceOf(target) } catch { return undefined }
   }
-  const root = (ctx as Context & { root?: Context }).root
+  const root =
+    (ctx as unknown as Record<symbol, Context | undefined>)[Symbol.for('cordis.root')]
+    ?? (ctx as Context & { root?: Context }).root
   const llm = read(ctx) ?? (root != null && root !== ctx ? read(root) : undefined)
   llm?.emitAdaptersUpdated?.()
 }

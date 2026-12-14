@@ -203,7 +203,7 @@ export interface GeminiAdapterOptions {
    */
   readImageRequest?: (
     attachment: unknown,
-    target: { width: number; height: number; maxBytes: number },
+    target: { width: number; height: number; maxImageBytes: number; imageTargetBytes: number },
   ) => Promise<{ data: Uint8Array; mediaType: string } | undefined>
   /** `thoughtSignature` 缓存（未提供则每轮都不带签名）。 */
   sigStore?: GeminiSigStore

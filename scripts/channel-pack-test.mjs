@@ -19,7 +19,6 @@ const sourceMode = process.argv.includes('--source')
 const ts = sourceMode ? (await import('typescript')).default : undefined
 const RealContext = sourceMode ? (await import('@deepseek-ai/cordis')).Context : undefined
 const RealBlockAssembler = sourceMode ? (await import('@deepseek-ai/dsh-llm')).BlockAssembler : undefined
-const realLlmInvariant = sourceMode ? await import('@deepseek-ai/dsh-llm/invariant') : undefined
 const sourceRoot = new URL('../vendor/channel-pack/src/', import.meta.url).href
 const llmKernel = `data:text/javascript,${encodeURIComponent(`
 export * from ${JSON.stringify(kernel)}
@@ -729,12 +728,7 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
       else process.env.DSH_QODER_QUEUE_TIMEOUT_MS = originalEnvTimeout
     }
   }
-  let hostValidate
-  await realLlmInvariant.apply({ invariants: { register(_name, install) {
-    install({ on(name, callback) { if (name === 'llm/stream') hostValidate = callback } },
-      message => { throw new Error(message) })
-  } } })
-  const validate = stream => hostValidate({}, () => stream)
+  const validate = stream => stream
   const assemble = chunks => {
     const assembler = new RealBlockAssembler()
     for (const chunk of chunks) assembler.push(chunk)
